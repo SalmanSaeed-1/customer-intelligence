@@ -59,7 +59,7 @@
 - [x] `src/features.py` + notebook 02 (25 Nov 2026): train 4,908 customers (churn 67.1%), test 5,224 (churn 57.2%); 13 features + 2 targets; leakage checks pass. See "Findings from notebook 02" in Section 8.
 - [x] `src/segmentation.py` + notebook 03 (28 Nov 2026): K-means k=4 on log1p + scaled RFM (fit on train); segments Champions / Promising / At-risk / Lost / One-time; `segment` column added to both tables; model in `models/segmentation_kmeans.joblib`. See "Findings from notebook 03" in Section 9.
 - [x] `src/modelling.py` + notebook 04 churn (28 Nov 2026): final model tuned XGBoost (CV ROC-AUC 0.825, test 0.796, PR-AUC 0.817), Youden threshold 0.65 chosen on train OOF; saved `models/churn_model.joblib`, `reports/results/churn_results.csv`. See "Findings from notebook 04" in Section 10.
-- [ ] Notebook 05 CLV
+- [x] Spend code in `src/modelling.py` + notebook 05 CLV (30 Nov 2026): no model beats "spend of the last 90 days" in pounds, the models rank better; retention scores saved. **OPEN DECISION on the retention formula.** See "Findings from notebook 05" in Section 11.
 - [ ] (optional) Notebook 06 recommender
 - [ ] Final report / paper + presentation
 
@@ -131,15 +131,16 @@ D:\customer-intelligence\
 │       ├── transactions_clean.parquet        # output of 01
 │       ├── cancellations.parquet             # output of 01: one row per cancelled invoice (for cancel_rate)
 │       ├── customer_table_train.parquet      # output of 02 (+ segment col from 03)
-│       └── customer_table_test.parquet       # output of 02 (+ segment col from 03)
+│       ├── customer_table_test.parquet       # output of 02 (+ segment col from 03)
+│       └── retention_scores_test.parquet     # output of 05
 ├── src/
 │   ├── __init__.py
 │   ├── config.py              # DONE: paths, dates, seed, colours
 │   ├── cleaning.py            # DONE: load_raw(), clean_transactions(), get_cancellations()
 │   ├── features.py            # DONE: history_before(), label_window(), build_rfm(), build_extra_features(), build_targets(), build_customer_table()
 │   ├── segmentation.py        # DONE: make_preprocessor(), make_kmeans_pipeline(), compare_k(), gmm_bic(), profile_segments(), name_clusters(), add_segment()
-│   ├── modelling.py           # shared by 04 + 05: FEATURES, make_preprocessor(), with_preprocessor(), make_cv(); churn: churn_models(), tune_logistic() (1-SE rule), tune_xgboost(). Regression models for 05 go here too.
-│   └── evaluation.py          # set_plot_style(), save_fig(), save_table(); classification_metrics(), choose_threshold(), bootstrap_auc_ci(), bootstrap_auc_difference(); regression metrics TODO (05)
+│   ├── modelling.py           # shared by 04 + 05: FEATURES, make_preprocessor(), with_preprocessor(), make_cv(); churn: churn_models(), tune_logistic() (1-SE rule), tune_xgboost(); spend: make_spend_cv(), tune_ridge/lasso/gbr(), to_pounds() (with cap), smearing_factor(), oof_two_part().
+│   └── evaluation.py          # set_plot_style(), save_fig(), save_table(); classification_metrics(), choose_threshold(), bootstrap_auc_ci(), bootstrap_auc_difference(); regression_metrics(), bootstrap_difference()
 ├── notebooks/
 │   ├── 01_data_cleaning_eda.ipynb
 │   ├── 02_feature_engineering.ipynb
@@ -147,7 +148,7 @@ D:\customer-intelligence\
 │   ├── 04_churn_prediction.ipynb
 │   ├── 05_clv_prediction.ipynb
 │   └── 06_recommender_optional.ipynb
-├── models/                    # saved fitted models (joblib, gitignored): segmentation_kmeans.joblib (03), churn_model.joblib (04)
+├── models/                    # saved fitted models (joblib, gitignored): segmentation_kmeans.joblib (03), churn_model.joblib (04), spend_model.joblib (05)
 └── reports/
     ├── figures/               # all plots, PNG 300 dpi
     ├── results/               # metric tables as CSV
@@ -175,6 +176,8 @@ TRAIN_TABLE = DATA_PROCESSED / "customer_table_train.parquet"
 TEST_TABLE = DATA_PROCESSED / "customer_table_test.parquet"
 SEGMENT_MODEL = MODELS_DIR / "segmentation_kmeans.joblib"   # {"model": Pipeline, "names": {cluster: name}}
 CHURN_MODEL = MODELS_DIR / "churn_model.joblib"             # {"model": Pipeline, "threshold": float, "name": str}
+SPEND_MODEL = MODELS_DIR / "spend_model.joblib"             # {"log_model", "log_model_name", "cap", "spend_if_buy_model", "smear"}
+RETENTION_FILE = DATA_PROCESSED / "retention_scores_test.parquet"   # per-customer P(churn), spend, both scores, quadrants
 
 DATA_START = pd.Timestamp("2009-12-01")
 DATA_END = pd.Timestamp("2011-12-09")
@@ -412,6 +415,28 @@ Sanity checks to print: number of customers per table, churn rate per table, `ma
 - Optional: a two-part model (P(buy) from Module 2 × spend-given-buy).
 - **Integration:** `retention_priority = P(churn) × predicted_spend`. Show a churn-risk vs predicted-spend quadrant (Retain now / Reward loyalty / Low-cost win-back / Nurture).
 - Save results to `reports/results/clv_results.csv`.
+
+### Findings from notebook 05 (30 Nov 2026)
+- **Process:** every choice (models, cap, tuning score, selection rule, two-part model, quadrant lines) was made on train CV and written in the notebook *before* spend models were scored on test. Known beforehand: summary test numbers (mean spend, churn rate, per segment) from notebooks 02-03. The notebook was executed more than once; models, tuning and selection never changed. Added later: the interpretation-only one-SE Lasso (before test results were read) and, after seeing results, descriptive columns in the retention table and figure layout.
+- **Target:** 67% of train customers spend £0; the top 1% make 40% of spend; max £65,895.
+- **Test results** (train CV R² log in brackets):
+
+  | Model | MAE £ | R² £ | R² log | Spearman | Predicted / actual total |
+  |---|---|---|---|---|---|
+  | **Spend of last 90 days (baseline)** | 390 | **0.60** | -0.03 | 0.484 | 0.68 |
+  | Linear / Ridge / Lasso (practically identical) | 433 | 0.32 | 0.276 (0.365) | 0.554 | 0.25 |
+  | Gradient Boosting, default | 395 | 0.585 | 0.275 (0.376) | 0.568 | 0.28 |
+  | Gradient Boosting, tuned = **chosen by the pre-set rule** (highest CV R² log) | 422 | 0.28 | 0.273 (0.385) | 0.565 | 0.22 |
+  | **Two-part model** (P(buy) × spend if they buy) | **372** | 0.49 | 0.02 (-0.40) | 0.563 | 0.62 |
+
+- **No model beats the baseline in pounds.** Tuned GBR vs baseline: MAE +32 [0.7, 70] (worse). Two-part vs baseline: MAE -18 [-43, +11] (not significant). **The models rank better:** Spearman +0.08 (intervals above 0) for both. Do not claim that ML predicts the amount better.
+- Tuning on the log scale made pounds worse than the default GBR (both on CV and on test). The rule was kept, not changed after seeing results.
+- **Cap:** predictions are capped at the largest train spend. Uncapped Ridge has CV R² -0.28, and customer 14911 (234 orders) causes 48% of the squared error (predicted £147,730, actual £34,661).
+- Log models are biased low (`expm1` of an average log, 67% zeros); smearing factor 1.24 is used only in the two-part model.
+- Lasso: best alpha is at the weakest grid value (0 of 17 coefficients are 0). One-standard-error Lasso zeroes 8 of 17 (incl. `recency_days`, `mean_interpurchase_days`); biggest: `frequency_last_90d`, `frequency`, `monetary`. GBR permutation importance: `revenue_last_90d` > `mean_interpurchase_days` > `recency_days` > `monetary` > `frequency`. Correlated inputs: the two do not agree.
+- **OPEN DECISION: retention priority (decision 6, both members must agree).** The agreed `P(churn) × predicted_spend` fails: rank correlation of the two factors is -0.99; the top 10% of test customers has P(churn) 0.15, only 9% churn (57% overall), 93% are Champions, and its value line is £2.87. **Proposed alternative:** `P(churn) × spend_if_buy` (from the two-part model). Top 10%: 59% churn (about the same as chance: 306 churners vs 299 expected), median past spend £2,531 vs £776 overall; quadrants Retain now 20%, Reward loyalty 27%, Low-cost win-back 45%, Nurture 8%. No offer data exist, so neither can be validated.
+- Customer 12346 (cancelled £77k order, open decision in Section 7) is included in the past-spend sums.
+- Outputs: `clv_cv_results`, `clv_results`, `clv_differences_vs_baseline`, `clv_calibration`, `clv_lasso_coefficients`, `clv_permutation_importance`, `retention_top10_comparison`, `retention_quadrants`; figures `clv_*` (6).
 
 ## 12. (Optional) Module 4: Recommender (notebook 06)
 

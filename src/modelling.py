@@ -7,6 +7,11 @@
     churn_models()           -> the untuned comparison classifiers (Module 2)
     tune_logistic(X, y)      -> grid search for Logistic Regression, one-standard-error rule (Module 2)
     tune_xgboost(X, y)       -> random search for XGBoost (Module 2)
+    make_spend_cv()          -> the same 5-fold CV for the spend models (Module 3)
+    tune_ridge / tune_lasso / tune_gbr -> tuning on log1p(spend) (Module 3)
+    to_pounds()              -> log predictions back to pounds, with a cap (Module 3)
+    smearing_factor()        -> correction when averages are taken on the log scale (Module 3)
+    oof_two_part()           -> out-of-fold P(buy) and spend-if-they-buy on train (Module 3)
 
 Every model is wrapped in a Pipeline together with the preprocessor. So the scaler and the
 encoder are refit inside every cross-validation fold and never see the rows they are scored on,
@@ -14,10 +19,12 @@ and the test table is only ever passed to .predict / .predict_proba.
 """
 import numpy as np
 from scipy.stats import loguniform, randint, uniform
+from sklearn.base import clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import AdaBoostClassifier, GradientBoostingClassifier, RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import (AdaBoostClassifier, GradientBoostingClassifier, GradientBoostingRegressor,
+                              RandomForestClassifier)
+from sklearn.linear_model import Lasso, LogisticRegression, Ridge
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
@@ -173,3 +180,80 @@ def tune_xgboost(X, y, n_iter=40):
     search = RandomizedSearchCV(model, distributions, n_iter=n_iter, cv=make_cv(), scoring="roc_auc",
                                 random_state=config.RANDOM_STATE, n_jobs=-1)
     return search.fit(X, y)
+
+
+# ---------------------------------------------------------------------------
+# Module 3: spend models
+# ---------------------------------------------------------------------------
+def make_spend_cv(X, churned):
+    """The 5 CV folds for the spend models, as a list of (train rows, validation rows).
+
+    Stratified by `churned`, so every fold has the same share of zero spenders.
+    """
+    return list(make_cv().split(X, churned))
+
+
+def tune_ridge(X, y_log, cv):
+    """Ridge regression (L2 penalty): try 13 penalty strengths, scored by squared error on log1p(spend)."""
+    grid = {"model__alpha": np.logspace(-2, 4, 13)}
+    return GridSearchCV(with_preprocessor(Ridge()), grid, cv=cv, scoring="neg_mean_squared_error",
+                        n_jobs=-1).fit(X, y_log)
+
+
+def tune_lasso(X, y_log, cv):
+    """Lasso regression (L1 penalty, can set coefficients to exactly 0): try 13 penalty strengths."""
+    grid = {"model__alpha": np.logspace(-4, 0, 13)}
+    return GridSearchCV(with_preprocessor(Lasso(max_iter=50000)), grid, cv=cv,
+                        scoring="neg_mean_squared_error", n_jobs=-1).fit(X, y_log)
+
+
+def tune_gbr(X, y_log, cv, n_iter=30):
+    """Gradient Boosting Regressor: 30 random settings, scored by squared error on log1p(spend)."""
+    model = with_preprocessor(GradientBoostingRegressor(random_state=config.RANDOM_STATE))
+    distributions = {
+        "model__n_estimators": randint(100, 500),
+        "model__max_depth": randint(2, 5),
+        "model__learning_rate": loguniform(0.01, 0.2),
+        "model__subsample": uniform(0.6, 0.4),
+        "model__min_samples_leaf": randint(5, 60),
+    }
+    return RandomizedSearchCV(model, distributions, n_iter=n_iter, cv=cv, scoring="neg_mean_squared_error",
+                              random_state=config.RANDOM_STATE, n_jobs=-1).fit(X, y_log)
+
+
+def to_pounds(log_pred, cap=None):
+    """Turn predictions of log1p(spend) back into pounds with expm1 (never below 0).
+
+    `cap` = the largest spend seen in TRAIN. Without it, a linear model that extrapolates a little
+    on the log scale can predict an absurd amount in pounds, because expm1 grows so fast.
+    """
+    pounds = np.expm1(np.clip(log_pred, 0, None))
+    return pounds if cap is None else np.minimum(pounds, cap)
+
+
+def smearing_factor(y, log_pred):
+    """Duan's smearing factor: the mean of exp(residual) on the log scale (about 1.2 here).
+
+    exp(mean of log values) is below the mean of the values (it is nearer the median), so
+    predictions made on the log scale are too low on average. Multiplying by this factor
+    corrects that. `y` must be > 0 (buyers only).
+    """
+    return float(np.mean(np.exp(np.log(np.asarray(y)) - log_pred)))
+
+
+def oof_two_part(churn_model, spend_model, X, y, churned, cv):
+    """Out-of-fold predictions of the two parts on the TRAIN table.
+
+    For every fold: fit both models on the other 4 folds (the spend model on buyers only),
+    then predict the held-out customers. Returns P(buy) and E[spend | buy] in pounds.
+    """
+    p_buy, spend_if_buy = np.zeros(len(y)), np.zeros(len(y))
+    y = np.asarray(y)
+    for fit_rows, held_out in cv:
+        churn_fold = clone(churn_model).fit(X.iloc[fit_rows], np.asarray(churned)[fit_rows])
+        p_buy[held_out] = 1 - churn_fold.predict_proba(X.iloc[held_out])[:, 1]
+        buyers = fit_rows[y[fit_rows] > 0]
+        spend_fold = clone(spend_model).fit(X.iloc[buyers], np.log(y[buyers]))
+        smear = smearing_factor(y[buyers], spend_fold.predict(X.iloc[buyers]))
+        spend_if_buy[held_out] = np.minimum(np.exp(spend_fold.predict(X.iloc[held_out])) * smear, y[fit_rows].max())
+    return p_buy, spend_if_buy

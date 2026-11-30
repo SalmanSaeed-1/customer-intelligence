@@ -9,11 +9,16 @@ Classification (Module 2):
     choose_threshold()       -> a probability cut-off chosen on TRAIN predictions (max F1 or Youden's J)
     bootstrap_auc_ci()       -> 95% confidence interval of a test ROC-AUC
     bootstrap_auc_difference() -> 95% interval of the ROC-AUC difference between two models
+
+Regression (Module 3):
+    regression_metrics()     -> RMSE, MAE, R2 (pounds and log scale), rank correlation, prediction bias
+    bootstrap_difference()   -> 95% interval of any of these metrics, model A minus model B
 """
 import matplotlib.pyplot as plt
 import numpy as np
-from sklearn.metrics import (accuracy_score, average_precision_score, f1_score, precision_score,
-                             recall_score, roc_auc_score, roc_curve)
+from scipy.stats import spearmanr
+from sklearn.metrics import (accuracy_score, average_precision_score, f1_score, mean_absolute_error,
+                             precision_score, r2_score, recall_score, roc_auc_score, roc_curve)
 
 from src import config
 
@@ -135,3 +140,39 @@ def bootstrap_auc_difference(y_true, prob_a, prob_b, n_boot=1000, seed=config.RA
         diffs.append(roc_auc_score(y_true[idx], prob_a[idx]) - roc_auc_score(y_true[idx], prob_b[idx]))
     low, high = np.percentile(diffs, [2.5, 97.5])
     return roc_auc_score(y_true, prob_a) - roc_auc_score(y_true, prob_b), low, high
+
+
+# ---------------------------------------------------------------------------
+# Regression metrics (Module 3: spend)
+# ---------------------------------------------------------------------------
+def regression_metrics(y_true, pred):
+    """All spend metrics for one set of predictions in pounds.
+
+        rmse, mae  - typical error in pounds (RMSE punishes a few huge errors much harder)
+        r2         - share of the variance in pounds explained (0 = as good as predicting the mean)
+        r2_log     - the same after log1p, so that the few wholesalers do not dominate
+        spearman   - rank correlation: does the model put the customers in the right ORDER?
+        bias_ratio - mean prediction / mean actual (below 1 = too low on average)
+    """
+    y_true, pred = np.asarray(y_true, dtype=float), np.asarray(pred, dtype=float)
+    constant = np.ptp(pred) == 0          # a constant prediction has no ranking
+    return {
+        "rmse": float(np.sqrt(np.mean((y_true - pred) ** 2))),
+        "mae": mean_absolute_error(y_true, pred),
+        "r2": r2_score(y_true, pred),
+        "r2_log": r2_score(np.log1p(y_true), np.log1p(pred)),
+        "spearman": np.nan if constant else spearmanr(y_true, pred)[0],
+        "bias_ratio": pred.mean() / y_true.mean(),
+    }
+
+
+def bootstrap_difference(y_true, pred_a, pred_b, metric, n_boot=1000, seed=config.RANDOM_STATE):
+    """`metric` of model A minus model B with a 95% interval (the same resamples for both models)."""
+    y_true, pred_a, pred_b = np.asarray(y_true), np.asarray(pred_a), np.asarray(pred_b)
+    rng = np.random.default_rng(seed)
+    diffs = []
+    for _ in range(n_boot):
+        i = rng.integers(0, len(y_true), len(y_true))
+        diffs.append(regression_metrics(y_true[i], pred_a[i])[metric] - regression_metrics(y_true[i], pred_b[i])[metric])
+    low, high = np.percentile(diffs, [2.5, 97.5])
+    return regression_metrics(y_true, pred_a)[metric] - regression_metrics(y_true, pred_b)[metric], low, high

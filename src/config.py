@@ -27,6 +27,10 @@ TEST_TABLE = DATA_PROCESSED / "customer_table_test.parquet"
 SEGMENT_MODEL = MODELS_DIR / "segmentation_kmeans.joblib"
 # Final churn model (Pipeline) + its decision threshold, from notebook 04.
 CHURN_MODEL = MODELS_DIR / "churn_model.joblib"
+# Spend models + cap + smearing factor, from notebook 05.
+SPEND_MODEL = MODELS_DIR / "spend_model.joblib"
+# Per-customer churn risk, spend predictions and retention scores (test table), from notebook 05.
+RETENTION_FILE = DATA_PROCESSED / "retention_scores_test.parquet"
 
 # ---- dates (time-based split) -------------------------------------------
 DATA_START = pd.Timestamp("2009-12-01")
