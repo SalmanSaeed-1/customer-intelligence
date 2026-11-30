@@ -1,6 +1,6 @@
 feature,coefficient
-tenure_days,-0.17171180097278335
-is_uk,-0.04944124296939328
+tenure_days,-0.16950376033109504
+is_uk,-0.049426805847321016
 n_unique_products,0.0
 recency_days,-0.0
 mean_interpurchase_days,0.0
@@ -9,10 +9,10 @@ is_single_order,0.0
 avg_order_value,0.0
 segment_At-risk,-0.0
 segment_Lost / One-time,0.0
-cancel_rate,0.0005424436787982808
-revenue_last_90d,0.03130860905942314
-avg_basket_size,0.09881888659688469
-segment_Champions,0.10319071738556354
-monetary,0.39429472047067404
-frequency,0.7268716963322848
-frequency_last_90d,0.7491066508178631
+cancel_rate,0.0030974263143655413
+revenue_last_90d,0.017677770026213464
+segment_Champions,0.07904153001096166
+avg_basket_size,0.09703610136207229
+monetary,0.4106778533060972
+frequency,0.7124229926526883
+frequency_last_90d,0.7672542211497473

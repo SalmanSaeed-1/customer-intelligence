@@ -44,6 +44,9 @@ TRAIN_CUTOFF = pd.Timestamp("2011-06-01")
 # Test table:  features before TEST_CUTOFF,  labels in the 90 days after it.
 TEST_CUTOFF = pd.Timestamp("2011-09-01")
 
+# A purchase line cancelled within this many hours is treated as an entry mistake (notebook 01).
+QUICK_CANCEL_HOURS = 24
+
 # ---- reproducibility -----------------------------------------------------
 RANDOM_STATE = 42
 

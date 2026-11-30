@@ -3,6 +3,7 @@
     load_raw()            -> read both Excel sheets, stack them, rename columns
     clean_transactions()  -> apply the cleaning rules (CLAUDE.md Section 7) in order
                              and record how many rows are left after each rule
+    find_quick_cancellations() -> purchase lines cancelled within 24 hours (entry mistakes)
     get_cancellations()   -> the cancelled invoices, kept aside for the optional
                              cancel_rate feature in notebook 02
 """
@@ -49,8 +50,44 @@ def load_raw(use_cache=True):
     return raw
 
 
-def clean_transactions(raw):
-    """Apply the cleaning rules in order.
+def find_quick_cancellations(purchases, raw, hours):
+    """Pairs (purchase line, its cancellation) where the cancellation came less than `hours` later.
+
+    A pair has the same customer, product and price and the opposite quantity. Each purchase line
+    and each cancellation line is used at most once (the closest pair in time wins).
+    Returns a table with the purchase's row label, bought, cancelled (times) and revenue.
+    """
+    cancels = raw.drop_duplicates()
+    cancels = cancels[cancels["invoice"].str.startswith("C") & cancels["customer_id"].notna() & (cancels["quantity"] < 0)]
+    cancels = pd.DataFrame({
+        "cancel_row": cancels.index,
+        "customer_id": cancels["customer_id"].astype(int),
+        "stock_code": cancels["stock_code"],
+        "price": cancels["price"],
+        "quantity": -cancels["quantity"],                  # opposite sign, so it can be matched to the purchase
+        "cancelled": pd.to_datetime(cancels["invoice_date"]),
+    })
+    buys = purchases[["customer_id", "stock_code", "price", "quantity", "invoice_date", "revenue"]]
+    buys = buys.rename(columns={"invoice_date": "bought"}).rename_axis("purchase_row").reset_index()
+
+    pairs = buys.merge(cancels, on=["customer_id", "stock_code", "price", "quantity"])
+    pairs["lag"] = pairs["cancelled"] - pairs["bought"]
+    pairs = pairs[(pairs["lag"] >= pd.Timedelta(0)) & (pairs["lag"] < pd.Timedelta(hours=hours))]
+    pairs = pairs.sort_values("lag", kind="stable").reset_index(drop=True)
+
+    # Take the pairs from the shortest gap to the longest; skip a pair if its purchase or its
+    # cancellation has already been used.
+    used_buys, used_cancels, keep = set(), set(), []
+    for row in pairs.itertuples():
+        if row.purchase_row not in used_buys and row.cancel_row not in used_cancels:
+            used_buys.add(row.purchase_row)
+            used_cancels.add(row.cancel_row)
+            keep.append(row.Index)
+    return pairs.loc[keep, ["purchase_row", "cancel_row", "customer_id", "bought", "cancelled", "revenue"]]
+
+
+def clean_transactions(raw, quick_cancel_hours=config.QUICK_CANCEL_HOURS):
+    """Apply the cleaning rules in order. quick_cancel_hours=0 skips the 24-hour rule.
 
     Returns (clean, steps):
       clean - one row per valid purchase line, with a new `revenue` column
@@ -88,6 +125,14 @@ def clean_transactions(raw):
     # Rules 7 and 8 add/convert columns but do not remove rows.
     df["revenue"] = df["quantity"] * df["price"]
     df["invoice_date"] = pd.to_datetime(df["invoice_date"])
+
+    # Rule 9: purchase lines that were cancelled within 24 hours are entry mistakes, not sales.
+    # Only QUICK cancellations are used: matching every later return would remove purchases because
+    # of something that happened after the cutoff date, which would leak the future.
+    if quick_cancel_hours:
+        pairs = find_quick_cancellations(df, raw, quick_cancel_hours)
+        df = df.drop(index=pairs["purchase_row"])
+        steps.append((f"Drop purchases cancelled within {quick_cancel_hours} hours", len(df)))
     df = df.reset_index(drop=True)
 
     # Turn the list of (step, rows) into a table and add how many rows each step removed.
