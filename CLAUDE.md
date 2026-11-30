@@ -32,7 +32,7 @@
    - Module 1: Customer segmentation (unsupervised)
    - Module 2: Churn prediction (classification)
    - Module 3: Spend / CLV prediction (regression)
-   - Module 4: Recommender. **OPTIONAL, only if time permits.** It is listed as an "optional extension" in the proposal.
+   - Module 4: Recommender. **DROPPED (decided 30 Nov 2026): it will not be built.** The proposal lists it as an "optional extension", so the report should say in one sentence that it was left out of scope.
 2. **Dataset:** UCI Online Retail II, one dataset for all modules.
 3. **Time-based split with two cutoffs**, giving a separate training snapshot and test snapshot (see Section 5).
 4. **Label window = 90 days** after each cutoff, so both snapshots have the same-length target period.
@@ -46,7 +46,7 @@
 ## 3. What has been done so far (status log)
 
 - [x] Project idea chosen and reviewed
-- [x] Scope cut from 4 modules to 3 (recommender optional)
+- [x] Scope cut from 4 modules to 3 (recommender optional at first, dropped on 30 Nov 2026)
 - [x] **Project proposal written** (2-page Word file, in the professor's format: Title, Group Members, Problem Statement, Motivation, Background, Related Work, Proposed Methodology, References). Saved as `reports/proposal/Project_Proposal.docx`.
 - [x] Project folder structure designed and created (zip extracted to `D:\customer-intelligence\`)
 - [x] `src/config.py` written (paths, cutoffs, seed, module colours)
@@ -60,7 +60,7 @@
 - [x] `src/segmentation.py` + notebook 03 (28 Nov 2026): K-means k=4 on log1p + scaled RFM (fit on train); segments Champions / Promising / At-risk / Lost / One-time; `segment` column added to both tables; model in `models/segmentation_kmeans.joblib`. See "Findings from notebook 03" in Section 9.
 - [x] `src/modelling.py` + notebook 04 churn (28 Nov 2026): final model tuned XGBoost (CV ROC-AUC 0.825, test 0.796, PR-AUC 0.817), Youden threshold 0.65 chosen on train OOF; saved `models/churn_model.joblib`, `reports/results/churn_results.csv`. See "Findings from notebook 04" in Section 10.
 - [x] Spend code in `src/modelling.py` + notebook 05 CLV (30 Nov 2026): no model beats "spend of the last 90 days" in pounds, the models rank better; retention scores saved. **OPEN DECISION on the retention formula.** See "Findings from notebook 05" in Section 11.
-- [ ] (optional) Notebook 06 recommender
+- [-] Notebook 06 recommender: not doing it (dropped 30 Nov 2026; empty skeleton deleted)
 - [ ] Final report / paper + presentation
 
 > Update this checklist as work gets done.
@@ -146,8 +146,7 @@ D:\customer-intelligence\
 │   ├── 02_feature_engineering.ipynb
 │   ├── 03_segmentation.ipynb
 │   ├── 04_churn_prediction.ipynb
-│   ├── 05_clv_prediction.ipynb
-│   └── 06_recommender_optional.ipynb
+│   └── 05_clv_prediction.ipynb
 ├── models/                    # saved fitted models (joblib, gitignored): segmentation_kmeans.joblib (03), churn_model.joblib (04), spend_model.joblib (05)
 └── reports/
     ├── figures/               # all plots, PNG 300 dpi
@@ -438,13 +437,10 @@ Sanity checks to print: number of customers per table, churn rate per table, `ma
 - Customer 12346 (cancelled £77k order, open decision in Section 7) is included in the past-spend sums.
 - Outputs: `clv_cv_results`, `clv_results`, `clv_differences_vs_baseline`, `clv_calibration`, `clv_lasso_coefficients`, `clv_permutation_importance`, `retention_top10_comparison`, `retention_quadrants`; figures `clv_*` (6).
 
-## 12. (Optional) Module 4: Recommender (notebook 06)
+## 12. Module 4: Recommender (dropped)
 
-Only if Modules 1–3 are finished by the end of week 4.
-- Implicit feedback: customer × product purchase matrix (no ratings exist in this data, so say so explicitly).
-- Item-based collaborative filtering (cosine similarity); optionally ALS.
-- Evaluate with precision@k / recall@k on products bought in the test label window.
-- Known issue: cold start for new products and customers.
+Decided on 30 Nov 2026: the recommender is **not** part of the project. Do not build it or suggest it.
+Section number kept so that references to later sections stay correct.
 
 ---
 
@@ -471,7 +467,6 @@ Only if Modules 1–3 are finished by the end of week 4.
 3. W. Verbeke, K. Dejaeger, D. Martens, J. Hur and B. Baesens, "New insights into churn prediction in the telecommunication sector: A profit driven data mining approach," *European J. Operational Research*, vol. 218, no. 1, pp. 211–229, 2012.
 4. P. S. Fader, B. G. S. Hardie and K. L. Lee, "RFM and CLV: Using iso-value curves for customer base analysis," *J. Marketing Research*, vol. 42, no. 4, pp. 415–430, 2005.
 5. F. Pedregosa et al., "Scikit-learn: Machine learning in Python," *JMLR*, vol. 12, pp. 2825–2830, 2011.
-(If the recommender is added back: Koren, Bell & Volinsky 2009 "Matrix factorization techniques for recommender systems"; Hu, Koren & Volinsky 2008 "Collaborative filtering for implicit feedback datasets".)
 
 ---
 
@@ -482,7 +477,7 @@ Only if Modules 1–3 are finished by the end of week 4.
 | 1 | Download data, `cleaning.py` + 01, `features.py` + 02 | **Both together** (everything depends on this) |
 | 2 | Module 1 Segmentation (03) | Muhammad Hassam |
 | 3 | Module 2 Churn (04) | Muhammad Hassam |
-| 4 | Module 3 CLV (05) + integration quadrant; recommender only if ahead | Muhammad Salman Saeed |
+| 4 | Module 3 CLV (05) + integration quadrant; recommender dropped | Muhammad Salman Saeed |
 | 5 | Final report, figures, slides, buffer | Both |
 
 Salman also owns `src/` maintenance and `evaluation.py`.
@@ -515,5 +510,5 @@ Salman also owns `src/` maintenance and `evaluation.py`.
 - **Why was t-SNE not used for clustering?** It distorts global distances and densities. It is only for visualisation.
 - **Class imbalance?** Class weights / `scale_pos_weight`, judged with PR-AUC and F1 rather than accuracy.
 - **Why Ridge/Lasso?** Regularisation handles correlated RFM features, and Lasso also performs feature selection.
-- **Limitations:** no demographic data, many wholesalers (very large orders), a cutoff date choice that affects labels, a single retailer (generalisation), and for the recommender, implicit feedback and cold start.
+- **Limitations:** no demographic data, many wholesalers (very large orders), a cutoff date choice that affects labels, a single retailer (generalisation).
 - **How do the modules connect?** Segment labels feed churn and CLV, and churn × CLV gives the retention priority.

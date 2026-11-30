@@ -10,7 +10,6 @@ Machine Learning course project.
 1. **Segmentation** (unsupervised): RFM features, K-means, hierarchical clustering, GMM, PCA / t-SNE
 2. **Churn prediction** (classification): Logistic Regression, Decision Tree, Random Forest, AdaBoost / GBM / XGBoost, SVM
 3. **Spend (CLV) prediction** (regression): Linear, Ridge, Lasso, Gradient Boosting
-4. *(optional)* Recommender
 
 ## Dataset
 UCI Online Retail II (1,067,371 transaction rows, 1 Dec 2009 to 9 Dec 2011).
