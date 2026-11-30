@@ -25,6 +25,8 @@ TRAIN_TABLE = DATA_PROCESSED / "customer_table_train.parquet"
 TEST_TABLE = DATA_PROCESSED / "customer_table_test.parquet"
 # Fitted K-means pipeline + segment names from notebook 03.
 SEGMENT_MODEL = MODELS_DIR / "segmentation_kmeans.joblib"
+# Final churn model (Pipeline) + its decision threshold, from notebook 04.
+CHURN_MODEL = MODELS_DIR / "churn_model.joblib"
 
 # ---- dates (time-based split) -------------------------------------------
 DATA_START = pd.Timestamp("2009-12-01")
@@ -48,6 +50,7 @@ COLORS = {
     "clv": "#1baf7a",           # green
     "neutral": "#8c8c8c",       # grey: data/EDA plots that belong to no module
     "ink": "#1f1f1f",           # dark text colour (text is never in a series colour)
+    "compare": "#6250d6",       # violet: the second tuned model when two models share a plot
 }
 
 # ---- segment colours (Module 1, notebook 03) ------------------------------

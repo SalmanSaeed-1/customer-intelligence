@@ -58,7 +58,7 @@
 - [x] `src/cleaning.py` + notebook 01 (25 Nov 2026): 776,577 clean rows, 5,852 customers; step table in `reports/results/cleaning_steps.csv`; 5 EDA figures `reports/figures/eda_*.png/.pdf`. See "Findings from notebook 01" in Section 7.
 - [x] `src/features.py` + notebook 02 (25 Nov 2026): train 4,908 customers (churn 67.1%), test 5,224 (churn 57.2%); 13 features + 2 targets; leakage checks pass. See "Findings from notebook 02" in Section 8.
 - [x] `src/segmentation.py` + notebook 03 (28 Nov 2026): K-means k=4 on log1p + scaled RFM (fit on train); segments Champions / Promising / At-risk / Lost / One-time; `segment` column added to both tables; model in `models/segmentation_kmeans.joblib`. See "Findings from notebook 03" in Section 9.
-- [ ] Notebook 04 churn
+- [x] `src/modelling.py` + notebook 04 churn (28 Nov 2026): final model tuned XGBoost (CV ROC-AUC 0.825, test 0.796, PR-AUC 0.817), Youden threshold 0.65 chosen on train OOF; saved `models/churn_model.joblib`, `reports/results/churn_results.csv`. See "Findings from notebook 04" in Section 10.
 - [ ] Notebook 05 CLV
 - [ ] (optional) Notebook 06 recommender
 - [ ] Final report / paper + presentation
@@ -138,7 +138,8 @@ D:\customer-intelligence\
 │   ├── cleaning.py            # DONE: load_raw(), clean_transactions(), get_cancellations()
 │   ├── features.py            # DONE: history_before(), label_window(), build_rfm(), build_extra_features(), build_targets(), build_customer_table()
 │   ├── segmentation.py        # DONE: make_preprocessor(), make_kmeans_pipeline(), compare_k(), gmm_bic(), profile_segments(), name_clusters(), add_segment()
-│   └── evaluation.py          # STARTED: set_plot_style(), save_fig(), save_table(); metric tables/plots TODO
+│   ├── modelling.py           # shared by 04 + 05: FEATURES, make_preprocessor(), with_preprocessor(), make_cv(); churn: churn_models(), tune_logistic() (1-SE rule), tune_xgboost(). Regression models for 05 go here too.
+│   └── evaluation.py          # set_plot_style(), save_fig(), save_table(); classification_metrics(), choose_threshold(), bootstrap_auc_ci(), bootstrap_auc_difference(); regression metrics TODO (05)
 ├── notebooks/
 │   ├── 01_data_cleaning_eda.ipynb
 │   ├── 02_feature_engineering.ipynb
@@ -146,7 +147,7 @@ D:\customer-intelligence\
 │   ├── 04_churn_prediction.ipynb
 │   ├── 05_clv_prediction.ipynb
 │   └── 06_recommender_optional.ipynb
-├── models/                    # saved fitted models (.pkl / joblib); segmentation_kmeans.joblib from 03 (gitignored)
+├── models/                    # saved fitted models (joblib, gitignored): segmentation_kmeans.joblib (03), churn_model.joblib (04)
 └── reports/
     ├── figures/               # all plots, PNG 300 dpi
     ├── results/               # metric tables as CSV
@@ -173,6 +174,7 @@ CANCEL_FILE = DATA_PROCESSED / "cancellations.parquet"
 TRAIN_TABLE = DATA_PROCESSED / "customer_table_train.parquet"
 TEST_TABLE = DATA_PROCESSED / "customer_table_test.parquet"
 SEGMENT_MODEL = MODELS_DIR / "segmentation_kmeans.joblib"   # {"model": Pipeline, "names": {cluster: name}}
+CHURN_MODEL = MODELS_DIR / "churn_model.joblib"             # {"model": Pipeline, "threshold": float, "name": str}
 
 DATA_START = pd.Timestamp("2009-12-01")
 DATA_END = pd.Timestamp("2011-12-09")
@@ -182,7 +184,8 @@ TEST_CUTOFF = pd.Timestamp("2011-09-01")
 
 RANDOM_STATE = 42
 COLORS = {"segmentation": "#2a78d6", "churn": "#eb6834", "clv": "#1baf7a",
-          "neutral": "#8c8c8c", "ink": "#1f1f1f"}
+          "neutral": "#8c8c8c", "ink": "#1f1f1f",
+          "compare": "#6250d6"}   # violet: the second tuned model when two models share a plot
 SEGMENT_COLORS = {"Champions": "#2a78d6", "Promising": "#eda100",     # display order = dict order
                   "At-risk": "#e34948", "Lost / One-time": "#8c8c8c"}
 # (also creates the output folders if missing)
@@ -318,7 +321,7 @@ Sanity checks to print: number of customers per table, churn rate per table, `ma
 
   Ward has no `predict` for new customers. Ward splits up the Promising segment the most.
 - **GMM BIC has no clear minimum** (it falls in steps and is lowest at 10). The reason: 31% of customers have frequency = 1, which is a single identical value after log + scale, so a component collapses onto it (variance = `reg_covar` 1e-6) and the likelihood blows up. The same happens for frequency = 2, and so on. Good viva point.
-- **PCA:** PC1 (75%) = overall value (−R, +F, +M), PC2 (19%) ≈ recency; 2D keeps 95% of the variance. t-SNE (perplexity 30) is a picture only. It splits Lost and At-risk into islands, which is a t-SNE artefact.
+- **PCA:** PC1 (75%) = overall value (−R, +F, +M), PC2 (19%) ≈ recency; 2D keeps 95% of the variance. t-SNE (perplexity 30) is a picture only. It splits Lost and At-risk into islands; most islands hold customers with exactly 1, 2 or 3 orders (checked), i.e. the same discreteness that breaks the GMM BIC, not extra segments.
 - **Over time:**
   - Test segment shares are similar (16/12/31/41%), with the same churn order, and every segment churns less (seasonal shift).
   - A test-only K-means refit (diagnostic, not kept) agrees with the train model's predict at ARI 0.92.
@@ -341,6 +344,63 @@ Sanity checks to print: number of customers per table, churn rate per table, `ma
 - Feature importance (RF/XGB) and LR coefficients; short error analysis.
 - Save results to `reports/results/churn_results.csv`.
 - Planned depth: tune **Logistic Regression** and **XGBoost (or RF)** properly; the others stay as untuned comparison rows.
+
+### Findings from notebook 04 (28 Nov 2026)
+- **Inputs:**
+  - `modelling.FEATURES` = 13 features + `segment`.
+  - Preprocessing (one `ColumnTransformer` inside every Pipeline): log1p+scale for counts/£/days, scale for the flags and `cancel_rate`, one-hot for `segment`.
+  - `next_period_spend` is excluded (an assert in `modelling.py` enforces it).
+- **Churn is the majority class** (67% train / 57% test). The imbalance is mild and reversed; class weighting is a tuning option, and it made no difference to the ranking.
+- **Results (test ROC-AUC [95% bootstrap CI] / PR-AUC; CV is on train):**
+
+  | Model | Test ROC-AUC [95% CI] | Test PR-AUC | Train CV ROC-AUC |
+  |---|---|---|---|
+  | majority | 0.500 | 0.572 | – |
+  | rule recency > 90 | 0.690 | 0.689 | – |
+  | **recency score** (rank by `recency_days`) | 0.760 [0.747, 0.773] | 0.801 | – |
+  | Decision Tree (untuned) | 0.640 | – | – |
+  | SVM (untuned) | 0.733 | – | – |
+  | XGB (untuned) | 0.769 | – | 0.793 |
+  | RF (untuned) | 0.776 | – | – |
+  | Ada (untuned) | 0.787 | – | – |
+  | LR (untuned) | 0.792 | – | – |
+  | GB (untuned) | 0.794 | – | – |
+  | LR tuned | 0.789 | – | 0.814 |
+  | **XGB tuned** | **0.796 [0.784, 0.808]** | 0.817 | 0.825 |
+- **Final model = tuned XGBoost (chosen by train CV, never by test):**
+  - vs the recency score: +0.036 [0.029, 0.043].
+  - vs LR: **not clearly better**. +0.007 [0.002, 0.011] vs the deliberately simplified one-SE LR, +0.004 [0.000, 0.009] vs default LR, +0.004 [−0.0003, 0.0085] vs the LR with the highest CV score. Do not claim that XGB beats LR.
+  - Precision among the riskiest 5–10% of customers is no better than the recency score (0.931/0.895 vs 0.927/0.908); the gain (1–3 points) starts at about the top 30%.
+  - XGB best setting: learning rate 0.010, 417 trees, depth 4, subsample 0.71, colsample 0.93, min_child_weight 9.
+  - Tuning helped XGB a lot (CV 0.79 → 0.82) but not LR (its CV curve is flat for C ≥ 0.1).
+- **LR is tuned with the one-standard-error rule** (`refit=simplest_within_one_se`), which chose C = 0.01 with L2. The best CV score was at C = 100, but there the collinear monetary / frequency / avg_order_value coefficients blow up (−4.8 / +1.8 / +2.6, meaningless). Good viva point.
+- **Seasonal shift:** test scores are about 0.03 below CV. The mean predicted P(churn) on test is 69% vs 57% actual (probabilities biased up).
+- **Limitation to state in the report:** the fitted models and the threshold *value* use train data only, but the design choices (Youden's J over max-F1, the one-SE rule) were made after test results had been seen during development, so the test scores may be slightly optimistic. Do not say "the test set was used only once".
+- **Threshold (value from train out-of-fold predictions):**
+
+  | Rule | Threshold | Test result |
+  |---|---|---|
+  | **Youden's J (used)** | 0.653 | flags 65%; precision 0.74, recall 0.84, F1 0.785 |
+  | max-F1 | 0.36 | flags 85% |
+  | default | 0.5 | flags 78% |
+
+  F1 is flat (0.77–0.79) over 0.25–0.7 because churn is the majority class.
+- **Errors at the Youden threshold:**
+  - 99% of Lost / One-time customers are flagged (2,112 of 2,126); 20% of them buy anyway. The autumn peak may be why (not tested).
+  - **Only 10 of the 133 churning Champions are caught** (11 of 845 flagged). One global threshold does not suit the most valuable segment.
+- **AUC inside segments (model vs recency):** Champions 0.776 vs 0.581; Promising 0.658 vs 0.553; At-risk 0.684 vs 0.660; Lost 0.635 vs 0.632. Difference [95% CI]: Champions +0.195 [0.132, 0.261], Promising +0.106 [0.047, 0.165], At-risk +0.025 [0.006, 0.042], Lost +0.003 [−0.019, 0.026] (no difference).
+- **Features:**
+  - XGB permutation importance: `recency_days` (0.049) ≫ `mean_interpurchase_days` (0.016) > frequency, revenue_last_90d, monetary.
+  - LR (C = 0.01): the biggest coefficients are negative on frequency, frequency_last_90d and monetary; tenure is positive. Read correlated coefficients as a group.
+  - **Removing `segment` changes ROC-AUC by < 0.001**: the module link helps interpretation and action, not accuracy.
+- **Outputs:**
+  - `churn_results.csv` (12 rows, with CIs), `churn_thresholds`, `churn_auc_by_segment`, `churn_permutation_importance`, `churn_lr_coefficients`, `churn_auc_differences`, `churn_precision_at_top`, `churn_recall_by_segment`.
+  - Figures: `churn_model_comparison`, `churn_roc_pr_curves`, `churn_threshold`, `churn_confusion_matrix`, `churn_auc_by_segment`, `churn_feature_importance`.
+  - `config.CHURN_MODEL` = {"model", "threshold", "name"}; notebook 05 uses it for P(churn) in the retention priority.
+- **Runtime and environment:**
+  - The notebook takes about 6 minutes. The untuned SVM is wrapped in `CalibratedClassifierCV`, because `SVC(probability=True)` is deprecated in sklearn 1.9.
+  - LR uses `l1_ratio` (0 = L2, 1 = L1) with solver saga, because `penalty=` is deprecated since sklearn 1.8.
+  - When run through Jupyter/nbconvert on Windows, joblib's background resource tracker may print harmless `KeyError: ...joblib_memmapping_folder...` tracebacks to the console after parallel jobs. They are not in the notebook outputs and do not affect results.
 
 ## 11. Module 3: Spend / CLV prediction (notebook 05)
 
