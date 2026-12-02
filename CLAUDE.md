@@ -61,6 +61,7 @@
 - [x] `src/modelling.py` + notebook 04 churn (28 Nov 2026): final model tuned XGBoost (CV ROC-AUC 0.826, test 0.796, PR-AUC 0.817), Youden threshold 0.65 chosen on train OOF; saved `models/churn_model.joblib`, `reports/results/churn_results.csv`. See "Findings from notebook 04" in Section 10.
 - [x] Spend code in `src/modelling.py` + notebook 05 CLV (30 Nov 2026): no model clearly beats "spend of the last 90 days" in pounds, the models rank better; retention scores saved, adopted formula in Section 11. See "Findings from notebook 05" in Section 11.
 - [-] Notebook 06 recommender: not doing it (dropped 30 Nov 2026; empty skeleton deleted)
+- [x] Streamlit app in `app/` (30 Nov 2026; prediction page added 2 Dec 2026): Predict section (all three models, segment, churn, spend, from order data) + 7 result pages; tested; runs from the GitHub files only. Not deployed yet (Salman deploys it in his own Streamlit account). See Section 17.
 - [ ] Final report / paper + presentation
 
 > Update this checklist as work gets done.
@@ -147,6 +148,8 @@ D:\customer-intelligence\
 │   ├── 03_segmentation.ipynb
 │   ├── 04_churn_prediction.ipynb
 │   └── 05_clv_prediction.ipynb
+├── app/                       # Streamlit app: app.py (menu), common.py (helpers), scoring.py (predictions), views/ (one file per page), export_data.py, requirements.txt, data/ + models/ (committed copies)
+├── .streamlit/config.toml     # dashboard theme (must stay in the repo root)
 ├── models/                    # saved fitted models (joblib, gitignored): segmentation_kmeans.joblib (03), churn_model.joblib (04), spend_model.joblib (05)
 └── reports/
     ├── figures/               # all plots, PNG 300 dpi
@@ -426,7 +429,7 @@ Sanity checks to print: number of customers per table, churn rate per table, `ma
   | **Spend of last 90 days (baseline)** | 387 | 0.61 | -0.03 | 0.484 | 0.69 |
   | Linear / Ridge / Lasso (practically identical) | 429 | 0.33 | 0.277 (0.367) | 0.554 | 0.25 |
   | Gradient Boosting, default | 390 | **0.62** | 0.277 (0.376) | 0.568 | 0.29 |
-  | Gradient Boosting, tuned = **chosen by the pre-set rule** (highest CV R² log) | 419 | 0.28 | 0.278 (0.388) | 0.568 | 0.22 |
+  | Gradient Boosting, tuned = **chosen by the pre-set rule** (highest CV R² log) | 419 | 0.28 | 0.278 (0.388) | 0.568 | 0.21 |
   | **Two-part model** (P(buy) × spend if they buy) | **366** | 0.47 | 0.02 (-0.40) | 0.563 | 0.61 |
 
 - **No model is clearly better than the baseline in pounds.** Tuned GBR: MAE +32 [−1, 69], R² −0.33 [−0.48, −0.01] (worse). Two-part: MAE −21 [−46, +7] (not clear). Default GBR: R² +0.01 [−0.17, 0.27], MAE +4 [−26, 31] (tie). **The models rank better:** Spearman +0.08 (intervals above 0) for all three. Do not claim that ML predicts the amount better.
@@ -515,3 +518,20 @@ Salman also owns `src/` maintenance and `evaluation.py`.
 - **Why Ridge/Lasso?** Regularisation handles correlated RFM features, and Lasso also performs feature selection.
 - **Limitations:** no demographic data, many wholesalers (very large orders), a cutoff date choice that affects labels, a single retailer (generalisation).
 - **How do the modules connect?** Segment labels feed churn and CLV, and P(churn) × spend if they buy ranks the customers in the *Retain now* quadrant (high risk and high value).
+
+---
+
+## 17. Dashboard (`app/`, Streamlit)
+
+- **Library:** Streamlit 1.67.0, approved by Salman on 30 Nov 2026 (tell Hassam). It is in `app/requirements.txt` with exact versions, **not** in the main `requirements.txt`. Streamlit Community Cloud reads the requirements file next to the app first, so the server does not install Jupyter, scikit-learn or XGBoost.
+- **Start locally (from the project folder):** `.venv\Scripts\python -m streamlit run app\app.py`.
+- **Predict section** (menu sections "Predict", "Results of the notebooks", "About"): "All three models" (default), "Segment" (only R, F, M; shows the distance to each K-means centre), "Churn", "Spend" (two-part, spend if they buy, the log-spend model notebook 05 selected, and the last-90-days baseline) and "From order data". The forms share `app/forms.py`.
+- **"From order data"** accepts raw order lines (CSV, original column names or ours, max 50 MB / 1,000,000 lines) and runs `src/cleaning.py` + `src/features.py` (notebooks 01 and 02) up to a chosen date, then all models (`scoring.score_order_lines`). `app/data/sample_orders.csv` = all raw lines before 1 Sep 2011 of 40 real customers (10 per segment, CC BY 4.0). **Checked:** for these 40 the app reproduces every notebook-02 feature, the segment, P(churn), spend if they buy and the group exactly. A file without cancellations before the date gets cancel_rate 0. Inputs outside the training range are named in a warning (e.g. histories longer than the 546 days a training customer could have).
+- **The prediction pages run the three saved models** (`app/scoring.py`). The user types 10 details (days since first/last order, orders, spend, orders/spend in the last 90 days, products, items, cancelled orders, UK); the other inputs and the segment are derived with the same formulas as `src/features.py`. `check_details()` blocks impossible combinations; inputs outside the training range give a warning. Expected spend = two-part model (1 − P(churn)) × spend if they buy. A CSV upload scores many customers (max 10,000 rows, 5 MB).
+- **Checked against the notebooks:** with the notebook's own inputs, `predict()` reproduces segment, P(churn), spend if they buy, priority and group exactly for all 5,222 test customers. From typed-in details (rebuilt from the table), P(churn) differs by at most 0.017 (rounding of items/cancellations and `mean_interpurchase_days` in whole days) and 99.98% keep the same group; all 5,222 pass the input checks.
+- **Files:** `app/data/customers.parquet`, `meta.json` (dates, threshold, value line, training ranges, example customers, sample info), `sample_orders.csv` and `app/models/*.joblib` (copies of the three models, 1.2 MB), all written by `app/export_data.py`. Tables and figures are read from `reports/`. **After any re-run of notebooks 01-05, run `export_data.py` again** and commit `app/data` and `app/models`, otherwise the app uses old models and numbers. The models need exactly scikit-learn 1.9.1 / xgboost 3.4.1 (pinned in `app/requirements.txt`); Python 3.14 on the server.
+- **Result pages:** Overview, Segments, Churn model (with a threshold slider), Spend model, Retain now (filters + CSV download), Customer lookup, About and limits.
+- **Keep the honest statements:** snapshot of 1 Sep 2011 (not live), churn probabilities too high, XGBoost not clearly better than LR, no spend model clearly better than the baseline in pounds, no data on offers, design choices not made blind.
+- **Numbers come from the data files,** not typed into the pages. The page text was checked against the notebooks on 30 Nov 2026.
+- **Deploy (Streamlit Community Cloud, share.streamlit.io):** sign in with GitHub → Create app → repo `SalmanSaeed-1/customer-intelligence`, branch `main`, file `app/app.py` → Advanced settings → Python 3.14 → Deploy. The Python version cannot be changed later without deleting the app. If a page shows an `ImportError` right after an update, use "Reboot app". Free apps go to sleep without visitors: open the link before the viva.
+- Tested: every page in the project environment and in a clean environment with only `app/requirements.txt` and the committed files (Windows). Not tested on the Streamlit server itself.

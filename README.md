@@ -35,11 +35,25 @@ Then start Jupyter from the venv each time (no activation needed):
 ```
 Run the notebooks in order: 01 -> 02 -> 03 -> 04 -> 05.
 
+## Dashboard
+A Streamlit app with two parts:
+- **Predict:** type in a customer (all three models, or segment / churn / spend on their own pages), upload a CSV of
+  customers, or upload raw **order lines**: the app then runs `src/cleaning.py` (notebook 01) and `src/features.py`
+  (notebook 02) on them and scores every customer.
+- **Results of the notebooks:** the evaluation results (a snapshot of 1 September 2011).
+It needs only the files in this repository (`app/models` holds copies of the models), not the dataset:
+```
+.venv\Scripts\python -m pip install -r app\requirements.txt
+.venv\Scripts\python -m streamlit run app\app.py
+```
+After re-running the notebooks, refresh its data and models with `.venv\Scripts\python app\export_data.py`.
+
 ## Structure
 ```
 data/raw/          original Excel file (not committed)
 data/processed/    cleaned transactions + customer tables
-src/               shared code (config, cleaning, features, evaluation)
+src/               shared code (config, cleaning, features, segmentation, modelling, evaluation)
+app/               Streamlit dashboard (app.py, views/, data/)
 notebooks/         one notebook per step / module
 models/            saved models
 reports/figures/   plots for the paper

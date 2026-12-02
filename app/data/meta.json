@@ -1,0 +1,162 @@
+{
+  "cutoff": "2011-09-01",
+  "label_end": "2011-11-29",
+  "holdout_days": 90,
+  "churn_model": "XGBoost (tuned)",
+  "churn_threshold": 0.6465018391609192,
+  "value_cut": 351.50422236085876,
+  "train_ranges": {
+    "recency_days": [
+      0.0,
+      546.0
+    ],
+    "frequency": [
+      1.0,
+      233.0
+    ],
+    "monetary": [
+      1.55,
+      384689.45
+    ],
+    "tenure_days": [
+      0.0,
+      546.0
+    ],
+    "avg_order_value": [
+      1.55,
+      14844.766666666668
+    ],
+    "n_unique_products": [
+      1.0,
+      1974.0
+    ],
+    "avg_basket_size": [
+      1.0,
+      87167.0
+    ],
+    "mean_interpurchase_days": [
+      0.0,
+      546.0
+    ],
+    "revenue_last_90d": [
+      0.0,
+      52454.1
+    ],
+    "frequency_last_90d": [
+      0.0,
+      39.0
+    ],
+    "is_single_order": [
+      0.0,
+      1.0
+    ],
+    "is_uk": [
+      0.0,
+      1.0
+    ],
+    "cancel_rate": [
+      0.0,
+      0.8333333333333334
+    ]
+  },
+  "examples": {
+    "Champions": {
+      "customer_id": 14560,
+      "tenure_days": 637.0,
+      "recency_days": 9.0,
+      "frequency": 35.0,
+      "monetary": 5290.26,
+      "frequency_last_90d": 4.0,
+      "revenue_last_90d": 182.0,
+      "n_unique_products": 51.0,
+      "items": 3585,
+      "cancelled_orders": 1,
+      "is_uk": 1
+    },
+    "Promising": {
+      "customer_id": 16188,
+      "tenure_days": 308.0,
+      "recency_days": 41.0,
+      "frequency": 4.0,
+      "monetary": 860.83,
+      "frequency_last_90d": 1.0,
+      "revenue_last_90d": 189.26,
+      "n_unique_products": 58.0,
+      "items": 701,
+      "cancelled_orders": 1,
+      "is_uk": 1
+    },
+    "At-risk": {
+      "customer_id": 14379,
+      "tenure_days": 380.0,
+      "recency_days": 195.0,
+      "frequency": 3.0,
+      "monetary": 1028.04,
+      "frequency_last_90d": 0.0,
+      "revenue_last_90d": 0.0,
+      "n_unique_products": 75.0,
+      "items": 548,
+      "cancelled_orders": 0,
+      "is_uk": 1
+    },
+    "Lost / One-time": {
+      "customer_id": 16349,
+      "tenure_days": 190.0,
+      "recency_days": 190.0,
+      "frequency": 1.0,
+      "monetary": 53.5,
+      "frequency_last_90d": 0.0,
+      "revenue_last_90d": 0.0,
+      "n_unique_products": 9.0,
+      "items": 9,
+      "cancelled_orders": 0,
+      "is_uk": 1
+    }
+  },
+  "sample": {
+    "cutoff": "2011-09-01",
+    "customers": [
+      12567,
+      12585,
+      12758,
+      12782,
+      12977,
+      13461,
+      13636,
+      13812,
+      13814,
+      13880,
+      14057,
+      14119,
+      14301,
+      14499,
+      14751,
+      14779,
+      14798,
+      14890,
+      15278,
+      15620,
+      15711,
+      15722,
+      15812,
+      15892,
+      16152,
+      16565,
+      16598,
+      16617,
+      16742,
+      16745,
+      16952,
+      17097,
+      17209,
+      17331,
+      17394,
+      17465,
+      17602,
+      17794,
+      17854,
+      17937
+    ],
+    "lines": 4526
+  }
+}

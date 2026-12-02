@@ -1,0 +1,11 @@
+# Packages for the dashboard only (Streamlit Community Cloud reads this file first).
+streamlit==1.67.0
+pandas==3.1.1
+numpy==2.5.5
+pyarrow==26.0.1
+altair==6.3.0
+# to run the saved models (must be the versions they were trained with)
+scikit-learn==1.9.1
+xgboost==3.4.1
+scipy==1.18.1
+joblib==1.6.0

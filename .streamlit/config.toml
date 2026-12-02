@@ -1,0 +1,34 @@
+# Look of the app. Light on purpose: the figures from the notebooks have a white background.
+# The named colours (blue, orange, ...) are the project's module colours, so badges and coloured
+# text match the charts: blue = segments, orange = churn, green = spend, violet = combined.
+[theme]
+base = "light"
+primaryColor = "#6250d6"
+backgroundColor = "#f7f8fc"
+secondaryBackgroundColor = "#eef1f8"
+textColor = "#1f1f1f"
+borderColor = "#e2e6ef"
+dataframeHeaderBackgroundColor = "#eef1f8"
+showWidgetBorder = true
+baseRadius = "0.75rem"
+buttonRadius = "full"
+metricValueFontWeight = 600
+metricValueFontSize = "1.85rem"
+blueColor = "#2a78d6"
+orangeColor = "#eb6834"
+greenColor = "#1baf7a"
+violetColor = "#6250d6"
+redColor = "#e34948"
+yellowColor = "#eda100"
+
+[theme.sidebar]
+backgroundColor = "#eceefb"
+secondaryBackgroundColor = "#e1e4f6"
+
+# Do not send usage statistics to Streamlit.
+[browser]
+gatherUsageStats = false
+
+# Uploads (customer CSV, order lines) are limited to 50 MB.
+[server]
+maxUploadSize = 50
